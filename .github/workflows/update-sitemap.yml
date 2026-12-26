@@ -1,0 +1,51 @@
+name: Update sitemap.xml
+
+on:
+  schedule:
+    - cron: '0 3 * * *' # щодня о 03:00 UTC (05:00 за Києвом)
+  workflow_dispatch: # кнопка для ручного запуску
+
+permissions:
+  contents: write
+
+jobs:
+  build-sitemap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate sitemap.xml
+        env:
+          API_URL: ${{ secrets.MONETY_API_URL }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            (async () => {
+              const res = await fetch(process.env.API_URL);
+              const data = await res.json();
+              const list = Array.isArray(data) ? data : (data.items || data.data || []);
+              const ids = [...new Set(list.map(x => x.id ?? x.ID).filter(Boolean))];
+              const today = new Date().toISOString().slice(0, 10);
+
+              const urls = [
+                `  <url><loc>https://monety-svitu.github.io/monety-svitu/</loc><lastmod>${today}</lastmod><changefreq>daily</changefreq><priority>1.0</priority></url>`,
+                ...ids.map(id =>
+                  `  <url><loc>https://monety-svitu.github.io/monety-svitu/coin.html?id=${encodeURIComponent(id)}</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>`
+                )
+              ];
+
+              const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join("\n")}\n</urlset>\n`;
+              fs.writeFileSync("sitemap.xml", xml, "utf8");
+              console.log("Found IDs:", ids.length);
+            })();
+          '
+
+      - name: Commit and push if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git diff --quiet sitemap.xml || (
+            git add sitemap.xml
+            git commit -m "chore: update sitemap.xml"
+            git push
+          )
